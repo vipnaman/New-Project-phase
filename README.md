@@ -42,14 +42,16 @@ RAKTA/
 │   ├── models/
 │   ├── routes/
 │   ├── services/
-│   ├── static/
 │   ├── templates/
 │   └── utils/
+├── public/
+│   └── static/
 ├── migrations/
 ├── tests/
 ├── .env.example
 ├── .gitignore
 ├── README.md
+├── index.py
 ├── requirements.txt
 ├── run.py
 └── .venv/
@@ -82,6 +84,10 @@ Default local development uses SQLite. PostgreSQL is supported via the `DATABASE
 ```bash
 flask db upgrade
 ```
+
+### Local and production databases
+
+Local development uses SQLite and does not sync with a deployed site. Keep it that way: never point local development or Preview deployments at a production database containing real donor, patient, or contact information. Use a separate staging database with test data. If an expired hosted database contained records you need, check the provider's recovery and backup options; a new database will not restore those records automatically.
 
 ## Running locally
 
@@ -136,6 +142,49 @@ flask --app run.py db upgrade && gunicorn --workers 1 --bind 0.0.0.0:$PORT run:a
 ```
 
 Serve behind HTTPS; production session and remember-me cookies are marked Secure, HttpOnly, and SameSite=Lax. State-changing browser requests require the CSRF token embedded in RAKTA pages. Provision the administrator on the deployment host with `flask --app run.py create-admin`, entering the password only into the hidden terminal prompt. Never place production credentials in source control.
+
+### Vercel
+
+Vercel supports the root `index.py` Flask entry point. Static assets live in `public/static/` and retain their existing `/static/...` URLs.
+
+1. Create Vercel, Neon, and Upstash accounts. Check each provider's current pricing, retention, backup, and availability limits before selecting plans. A free or expiring database is for disposable demos, not real donor or patient data.
+2. Create a persistent PostgreSQL database in Neon and a Redis database in Upstash. In Vercel, connect the GitHub repository from its root directory. Set these **Production** environment variables in **Project Settings → Environment Variables**:
+   - `FLASK_ENV=production`
+   - `SECRET_KEY`: a unique random value of at least 32 characters
+   - `DATABASE_URL`: Neon’s pooled PostgreSQL connection URL
+   - `RATELIMIT_STORAGE_URI`: the Upstash Redis TLS connection URL
+
+   The app maps generic `postgres://` and `postgresql://` URLs to the installed `psycopg` v3 driver. Keep production credentials out of source control and chat. Do not connect Preview deployments to production data; use separate staging services or disable Preview deployments.
+3. Install and authenticate the Vercel CLI, link this checkout to the Vercel project with `vercel link`, and apply migrations using the project’s Production environment without writing its secrets to a local file:
+
+   ```powershell
+   vercel env run -e production -- flask --app run.py db upgrade
+   vercel env run -e production -- flask --app run.py create-admin
+   ```
+
+   The admin command prompts for the password without echoing it. Do not use the local SQLite database for production records.
+4. Deploy from the linked GitHub repository or with the Vercel CLI. Check `/healthz`, sign-in, registration, and the donor/request flows. Vercel provides HTTPS for its deployment URL; configure a custom domain in **Project Settings → Domains** if needed.
+
+The local `.env` file is not uploaded or used by Vercel. Production startup requires PostgreSQL, a random `SECRET_KEY`, and shared Redis storage; it refuses SQLite and in-memory rate limiting. Before collecting real data, verify backups and recovery, access controls, retention and deletion procedures, monitoring, privacy notices, consent, and applicable legal requirements.
+
+### Encrypted scheduled PostgreSQL backup on Windows
+
+The PowerShell helper at `scripts/backup-render.ps1` streams a PostgreSQL custom-format dump directly into AES encryption, and protects both the database URL and encryption key with Windows DPAPI for the current Windows user. It stores them under `%LOCALAPPDATA%\RAKTA\backups`, outside the project and OneDrive-synced workspace. Install PostgreSQL client tools (`pg_dump` and `pg_restore`) first.
+
+Configure the connection from the existing local `.env` file (or from `$env:DATABASE_URL` in the current PowerShell session), then register a daily 2:30 AM Windows Task Scheduler job:
+
+```powershell
+.\scripts\backup-render.ps1 -Action Configure
+.\scripts\backup-render.ps1 -Action Schedule
+```
+
+The scheduled job runs only while this Windows user is signed in and the computer is on. Check Task Scheduler after setup and run the task manually once. Verify an encrypted backup without restoring or changing the database:
+
+```powershell
+.\scripts\backup-render.ps1 -Action Verify -BackupFile "$env:LOCALAPPDATA\RAKTA\backups\your-backup.rakta"
+```
+
+Keep the `.rakta` file and matching `.rakta.key` together. The key can only be decrypted by the same Windows user account on the same Windows installation; this is intended for a local backup, not disaster recovery. For disaster recovery, use a separately managed encrypted backup and recovery key. Never put database rows, exports, or backup keys in the repository or a VS Code source file.
 
 For email alerts, set `MAIL_SERVER`, `MAIL_PORT`, `MAIL_USERNAME`, `MAIL_PASSWORD`, `MAIL_DEFAULT_SENDER`, and TLS/SSL settings in the hosting secret store. In-app notifications continue to work if SMTP is unconfigured or temporarily unavailable; each notification records whether email was sent, failed, disabled, or not configured. Users can disable email alerts in Settings. SMS delivery is not included; connect and test a provider such as Twilio or an equivalent local service before advertising SMS alerts.
 
