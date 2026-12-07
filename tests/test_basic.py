@@ -732,6 +732,14 @@ def test_health_check_is_not_limited(client):
     assert all(response.status_code == 200 for response in responses)
 
 
-def test_database_url_converts_render_postgres_scheme(monkeypatch):
-    monkeypatch.setenv("DATABASE_URL", "postgres://user:password@host.example/db")
-    assert get_database_url() == "postgresql://user:password@host.example/db"
+@pytest.mark.parametrize(
+    ("database_url", "expected_url"),
+    [
+        ("postgres://user:password@host.example/db", "postgresql+psycopg://user:password@host.example/db"),
+        ("postgresql://user:password@host.example/db", "postgresql+psycopg://user:password@host.example/db"),
+        ("postgresql+psycopg://user:password@host.example/db", "postgresql+psycopg://user:password@host.example/db"),
+    ],
+)
+def test_database_url_uses_psycopg3(monkeypatch, database_url, expected_url):
+    monkeypatch.setenv("DATABASE_URL", database_url)
+    assert get_database_url() == expected_url

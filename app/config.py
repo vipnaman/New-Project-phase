@@ -12,7 +12,9 @@ def get_database_url():
     value = os.getenv("DATABASE_URL")
     if value:
         if value.startswith("postgres://"):
-            return value.replace("postgres://", "postgresql://", 1)
+            return value.replace("postgres://", "postgresql+psycopg://", 1)
+        if value.startswith("postgresql://"):
+            return value.replace("postgresql://", "postgresql+psycopg://", 1)
         return value
     if os.getenv("FLASK_ENV", "development").lower() == "production":
         raise RuntimeError("DATABASE_URL must be set when FLASK_ENV=production.")
@@ -34,6 +36,7 @@ class Config:
     MAIL_USE_SSL = os.getenv("MAIL_USE_SSL", "false").lower() == "true"
     MAIL_TIMEOUT = 8
     SQLALCHEMY_DATABASE_URI = get_database_url()
+    SQLALCHEMY_ENGINE_OPTIONS = {"pool_pre_ping": True}
     SQLALCHEMY_TRACK_MODIFICATIONS = False
     SESSION_COOKIE_SECURE = ENVIRONMENT == "production"
     SESSION_COOKIE_HTTPONLY = True
